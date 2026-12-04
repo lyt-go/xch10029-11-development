@@ -215,6 +215,53 @@ def warning_to_drill_to_education() -> dict[str, Any]:
 
 
 # ═══════════════════════════════════════════════════════════════
+# 无人机影像分区共享 / 调查影像领用单 领域端点
+# ═══════════════════════════════════════════════════════════════
+
+@router.get("/image-sharing/access-check/{material_id}")
+def image_access_check(material_id: int, team: str = Query(...)) -> dict[str, Any]:
+    """影像共享页权限确认：某小组查看/下载指定片段前的校验结果。
+
+    相邻项目即使查到 FIL-331 编号，没有该区域有效授权也不通过；
+    原图还须持有本班处理时段或已签用记录。
+    """
+    service = require_service("image_material")
+    ok, reason, material = service.check_access(material_id, team.strip())
+    return {
+        "ok": ok,
+        "passed": ok,
+        "message": reason,
+        "team": team.strip(),
+        "material": material,
+    }
+
+
+@router.get("/image-sharing/availability/{sortie}")
+def image_availability(sortie: str, team: str = Query(...)) -> dict[str, Any]:
+    """当前可取材料与原工作副本的差别：逐片段返回授权/时段/可取用状态。"""
+    service = require_service("image_material")
+    items = service.availability(sortie.strip(), team.strip())
+    return {
+        "sortie": sortie.strip(),
+        "team": team.strip(),
+        "total": len(items),
+        "available": sum(1 for item in items if item["可取用"]),
+        "items": items,
+    }
+
+
+@router.get("/image-requisition/adoption")
+def image_adoption(survey: str | None = Query(default=None)) -> dict[str, Any]:
+    """已出具调查的影像采用记录：实际采用范围、原授权编号、影像版本。
+
+    授权事后撤回不影响历史记录的独立回查。
+    """
+    service = require_service("image_requisition")
+    records = service.adoption_records(survey=survey.strip() if survey else None)
+    return {"total": len(records), "items": records}
+
+
+# ═══════════════════════════════════════════════════════════════
 # 通用 CRUD 端点（动态 /{module} 路由）
 # ═══════════════════════════════════════════════════════════════
 
@@ -292,4 +339,4 @@ def create_entry(module: str, payload: EntryPayload) -> ActionResult:
 def run_action(module: str, entry_id: int, payload: ActionPayload) -> ActionResult:
     service = require_service(module)
     entry, message = service.run_action(entry_id, payload.action.strip())
-    return ActionResult(ok is not None, message=message, entry=entry)
+    return ActionResult(ok=entry is not None, message=message, entry=entry)

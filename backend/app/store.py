@@ -35,7 +35,9 @@ class Store:
         with closing(self.connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
             records = self.read(db, module)
-            token = self.active.set((db, module, records))
+            # 事务内跨模块读取走同一快照缓存，保证服务层拿到的对象可被持续修改并持久化。
+            snapshot = {module: records}
+            token = self.active.set((db, module, records, snapshot))
             try:
                 yield
                 db.execute(
@@ -58,8 +60,12 @@ class Store:
     def rows(self, module):
         active = self.active.get()
         if active:
-            db, current, records = active
-            return records if module == current else self.read(db, module)
+            db, current, records, snapshot = active
+            if module == current:
+                return records
+            if module not in snapshot:
+                snapshot[module] = self.read(db, module)
+            return snapshot[module]
         with closing(self.connect()) as db:
             return self.read(db, module)
 
@@ -69,6 +75,28 @@ class Store:
     def find_by_field(self, module, field, value):
         """跨模块查询：按字段值匹配记录"""
         return [row for row in self.rows(module) if str(row.get(field, "")) == str(value)]
+
+    def save_rows(self, module, records):
+        """在当前写事务内持久化另一个模块的改动（跨模块状态流转用）。
+
+        没有活动事务时退化为独立事务；活动事务与目标模块相同时由 edit() 自身提交，
+        避免重复写入。同时刷新事务快照缓存，后续 rows() 仍读到同一批对象。
+        """
+        active = self.active.get()
+        if active is None:
+            with closing(self.connect()) as db, db:
+                db.execute(
+                    "UPDATE modules SET records=? WHERE name=?",
+                    (json.dumps(records, ensure_ascii=False), module),
+                )
+            return
+        db, current, _, snapshot = active
+        snapshot[module] = records
+        if current != module:
+            db.execute(
+                "UPDATE modules SET records=? WHERE name=?",
+                (json.dumps(records, ensure_ascii=False), module),
+            )
 
     def cross_module_chain(self, hazard_point_id: str) -> dict:
         """围绕一个隐患点，聚合所有相关模块的数据链路。

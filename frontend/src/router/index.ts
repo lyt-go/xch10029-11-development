@@ -3,12 +3,14 @@ import { createRouter, createWebHistory } from 'vue-router'
 import Overview from '@/views/Overview.vue'
 import RiskDashboard from '@/views/RiskDashboard.vue'
 import WorkbenchView from '@/views/WorkbenchView.vue'
+import ImageSharingView from '@/views/ImageSharingView.vue'
 
 const router = createRouter({
   history: createWebHistory(),
   routes: [
     { path: '/', name: 'overview', component: Overview },
     { path: '/risk', name: 'risk', component: RiskDashboard },
+    { path: '/image-sharing', name: 'image-sharing', component: ImageSharingView },
     { path: '/:moduleKey', name: 'module', component: WorkbenchView, props: true },
   ],
 })
